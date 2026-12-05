@@ -52,7 +52,9 @@ export function perkKnowledge(hash: number, name: string, desc: string, kind: "a
   // Gear conditions (any of them) and subclass conditions (any of them); when a perk has both, it needs one of each.
   const gear: string[] = [], subs: string[] = [];
   for (const el of ELEMENTS) if (new RegExp(`${el} weapons?`, "i").test(text)) gear.push(`__el:${el}`);
-  for (const [re, t] of TYPES) if (re.test(text)) gear.push(`__type:${t}`);
+  // A weapon's own perk already sits on its weapon, so a weapon type in its text is a side note ("Bows receive
+  // faster draw" on Gun and Run), not a requirement. Only artifact, exotic and set perks need a weapon type.
+  if (kind !== "weapon") for (const [re, t] of TYPES) if (re.test(text)) gear.push(`__type:${t}`);
   const sub = /while your ([A-Za-z ]+?) subclass/i.exec(text);
   if (sub) for (const el of [...ELEMENTS, "Prismatic"]) if (sub[1].includes(el)) subs.push(`__sub:${el}`);
   for (const el of ELEMENTS) if (new RegExp(`${el} (grenades?|melees?|abilit|supers?|class abilit)`, "i").test(text) && !subs.includes(`__sub:${el}`)) subs.push(`__sub:${el}`);
