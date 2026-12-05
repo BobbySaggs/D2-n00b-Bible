@@ -10,6 +10,7 @@ import { isPvp, type Goal } from "../engine/loops";
 import { WSTAT_LABEL } from "../knowledge/pvp";
 import type { Require, Weapon } from "../engine/builds";
 import { runSearch } from "../workers/search";
+import { PRESETS, resolvePreset, type Preset } from "../engine/presets";
 import { Badge, Button, Card, cn } from "../ui/kit";
 import { Delta, Segmented, Spinner } from "../ui/bits";
 import { GearIcon, LoadoutFigure, iconForName } from "../ui/gear";
@@ -136,6 +137,20 @@ export function Workshop({ inv, onSend }: { inv: Inventory; onSend: (s: Sent) =>
     const next = [{ name: n, goal, spec: view.spec, at: Date.now() }, ...saves.filter(x => x.name !== n)];
     setSaves(next); writeJSON(SAVES_KEY, next); setMsg(`Saved "${n}".`);
   };
+  // Claude's builds: matched to your own gear, every piece pinned, ready to send to the Builder and Equip.
+  const loadPreset = (p: Preset) => {
+    setBusy(`Matching ${p.name} to your gear`); setMsg("");
+    setTimeout(() => {
+      try {
+        const r = resolvePreset(p, ctx, settings);
+        setGoal(p.goal); setSpec(r.spec);
+        const lines = [`Loaded "${p.name}". Next: Send to Best you own, then press Equip in the Builder (stand in orbit or a social space).`];
+        if (r.using.length) lines.push(`Infuse first: ${r.using.join("; ")}.`);
+        if (r.missing.length) lines.push(`To farm: ${r.missing.join("; ")}.`);
+        setMsg(lines.join(" "));
+      } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(""); }
+    }, 0);
+  };
   const remove = (name: string) => { const next = saves.filter(x => x.name !== name); setSaves(next); writeJSON(SAVES_KEY, next); };
   const switchSub = async (sub: Subclass) => {
     setBusy(`Building the best ${sub} around your exotic and weapons`);
@@ -182,6 +197,19 @@ export function Workshop({ inv, onSend }: { inv: Inventory; onSend: (s: Sent) =>
         <Button size="sm" variant="ghost" onClick={() => onSend({ col: 1, spec: { ...view.spec, goal } })}>Send to Best possible</Button>
         <span className="text-xs text-ink-dim">Compare it in the Builder and use Equip in game there.</span>
         <SaveBox onSave={save} />
+      </Card>
+      <Card className="space-y-2 p-3" data-testid="ws-presets">
+        <div className="text-xs font-semibold uppercase tracking-wider text-accent-hi">Claude's builds</div>
+        <p className="text-xs text-ink-dim">Matched to your own gear: the exact exotic copy, weapons and armor are pinned, and each build uses its own stat targets. Load one, send it to the Builder, then Equip.</p>
+        <ul className="space-y-2 text-sm">
+          {PRESETS.filter(() => ctx.cls === "Hunter").map(p => (
+            <li key={p.id} className="flex flex-wrap items-center gap-2">
+              <b>{p.name}</b><span className="text-xs text-ink-dim">{p.subclass} + {p.exotic} · {GOALS.find(g => g.value === p.goal)?.label}</span>
+              <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => loadPreset(p)}>Load</Button>
+              <span className="w-full text-xs text-ink-dim">{p.blurb} <span className="opacity-70">Sources: {p.sources}.</span></span>
+            </li>
+          ))}
+        </ul>
       </Card>
       {saves.length > 0 && (
         <Card className="space-y-1 p-3" data-testid="ws-saves">

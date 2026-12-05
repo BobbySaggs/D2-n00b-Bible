@@ -29,6 +29,8 @@ export interface BuildSpec {
   armorLocks: Partial<Record<Slot, string>>; // armor the player picked; other slots are filled by the solver
   artifact?: string; // artifact name ("" or missing = keep whatever is equipped)
   artifactPerks?: string[];
+  targets?: StatTargets; // a preset's own stat targets: they win over the screen's targets bar
+  minPower?: number; // armor below this Power is skipped (default: 60 under your Power)
 }
 
 export interface Settings {
@@ -142,7 +144,8 @@ export function fragmentSlots(aspects: string[], sub: Subclass): number {
 export const damagePoints = (ws: (Weapon | undefined)[], goal: Goal) => goal !== "bossDps" ? 0
   : ws.reduce((t, w) => { const d = w && w.ammo > 1 ? damageFor(w) : null; return t + (d ? dpsPoints(d, w!.ammo) : 0); }, 0);
 
-export function evaluate(spec: BuildSpec, ctx: Ctx, settings: Settings): BuildView {
+export function evaluate(spec: BuildSpec, ctx: Ctx, given: Settings): BuildView {
+  const settings: Settings = spec.targets ? { ...given, targets: spec.targets } : given;
   const issues: string[] = [];
   const need = (n: string, what: string) => { const x = k(n); if (!x) issues.push(`Pick a ${what}.`); return x; };
   const sup = need(spec.super, "super"), gr = need(spec.grenade, "grenade"), me = need(spec.melee, "melee"), ca = need(spec.classAbility, "class ability");
@@ -172,7 +175,7 @@ export function evaluate(spec: BuildSpec, ctx: Ctx, settings: Settings): BuildVi
     ratingPlan = planFor(shape, spec.goal, {}, settings.style);
     const opts = {
       cls: ctx.cls, exotic: exotic.name, plan, bonus, mw: settings.mw, wornIds: ctx.wornIds,
-      locks: spec.armorLocks, minPower: ctx.light - 60, top: 1, tune: settings.tune,
+      locks: spec.armorLocks, minPower: spec.minPower ?? ctx.light - 60, top: 1, tune: settings.tune,
     };
     armor = solve(ctx.pieces, opts)[0];
     // Armor sets: try each set you own enough pieces of whose bonus would add to this build, and keep it when

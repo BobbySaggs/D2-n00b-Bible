@@ -111,13 +111,15 @@ export function Builder({ inv, catalog = [], onRefresh, incoming, onIncomingUsed
         setBusy(b => { const n = [...b] as [boolean, boolean]; n[c] = false; return n; });
       }
     };
-    await Promise.all(cols.map(one));
+    // A build sent from the Workshop shows right away; only the other column waits for a search.
     if (incoming) {
       setSpecs(s => { const n = [...s]; n[incoming.col] = { ...incoming.spec, goal }; return n; });
       setFromWs(f => { const n = [...f] as [boolean, boolean]; n[incoming.col] = true; return n; });
+      setBusy(b => { const n = [...b] as [boolean, boolean]; n[incoming.col] = false; return n; });
       if (incoming.col === 1) setShared(false);
       onIncomingUsed?.();
     }
+    await Promise.all(cols.filter(c => c !== incoming?.col).map(one));
   };
   // Same strongest build as Home (one shared search), so aspect and fragment picks never disagree between pages.
   useEffect(() => {
