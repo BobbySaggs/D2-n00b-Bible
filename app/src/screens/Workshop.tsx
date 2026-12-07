@@ -10,7 +10,7 @@ import { isPvp, type Goal } from "../engine/loops";
 import { WSTAT_LABEL } from "../knowledge/pvp";
 import type { Require, Weapon } from "../engine/builds";
 import { runSearch } from "../workers/search";
-import { PRESETS, resolvePreset, type Preset } from "../engine/presets";
+import { PRESETS, compareToNow, resolvePreset, type Preset, type VsNow } from "../engine/presets";
 import { Badge, Button, Card, cn } from "../ui/kit";
 import { Delta, Segmented, Spinner } from "../ui/bits";
 import { GearIcon, LoadoutFigure, iconForName } from "../ui/gear";
@@ -144,7 +144,10 @@ export function Workshop({ inv, onSend }: { inv: Inventory; onSend: (s: Sent) =>
       try {
         const r = resolvePreset(p, ctx, settings);
         setGoal(p.goal); setSpec(r.spec);
-        const lines = [`Loaded "${p.name}". Next: Send to Best you own, then press Equip in the Builder (stand in orbit or a social space).`];
+        const c = compareToNow(r.spec, ctx, settings);
+        const lines = [`Loaded "${p.name}".`];
+        if (c && c.pct < 0) lines.push(`Heads up: it scores ${-c.pct}% below what you're wearing for this job, so only equip it to try it.`);
+        lines.push("Next: Send to Best you own, then press Equip in the Builder (stand in orbit or a social space).");
         if (r.using.length) lines.push(`Infuse first: ${r.using.join("; ")}.`);
         if (r.missing.length) lines.push(`To farm: ${r.missing.join("; ")}.`);
         setMsg(lines.join(" "));
@@ -198,19 +201,7 @@ export function Workshop({ inv, onSend }: { inv: Inventory; onSend: (s: Sent) =>
         <span className="text-xs text-ink-dim">Compare it in the Builder and use Equip in game there.</span>
         <SaveBox onSave={save} />
       </Card>
-      <Card className="space-y-2 p-3" data-testid="ws-presets">
-        <div className="text-xs font-semibold uppercase tracking-wider text-accent-hi">Claude's builds</div>
-        <p className="text-xs text-ink-dim">Matched to your own gear: the exact exotic copy, weapons and armor are pinned, and each build uses its own stat targets. Load one, send it to the Builder, then Equip.</p>
-        <ul className="space-y-2 text-sm">
-          {PRESETS.filter(() => ctx.cls === "Hunter").map(p => (
-            <li key={p.id} className="flex flex-wrap items-center gap-2">
-              <b>{p.name}</b><span className="text-xs text-ink-dim">{p.subclass} + {p.exotic} · {GOALS.find(g => g.value === p.goal)?.label}</span>
-              <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => loadPreset(p)}>Load</Button>
-              <span className="w-full text-xs text-ink-dim">{p.blurb} <span className="opacity-70">Sources: {p.sources}.</span></span>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      {ctx.cls === "Hunter" && <PresetsCard ctx={ctx} settings={settings} settingsKey={settingsKey} busy={!!busy} onLoad={loadPreset} />}
       {saves.length > 0 && (
         <Card className="space-y-1 p-3" data-testid="ws-saves">
           <div className="text-xs font-semibold uppercase tracking-wider text-accent-hi">Saved builds (this browser)</div>
@@ -516,5 +507,50 @@ function StatTable({ v, settings }: { v: BuildView; settings: Settings }) {
       </tbody>
       <tfoot><tr><td colSpan={5} className="pt-2 text-xs text-ink-dim">Armor includes masterwork and tuning. 70 is where cooldowns are nearly maxed; past 100 adds damage.</td></tr></tfoot>
     </table>
+  );
+}
+
+// Claude's builds, each scored against what you're wearing for its own job before you load it.
+function PresetsCard({ ctx, settings, settingsKey, busy, onLoad }: { ctx: Ctx; settings: Settings; settingsKey: string; busy: boolean; onLoad: (p: Preset) => void }) {
+  const [vsNow, setVsNow] = useState<Record<string, VsNow | null>>({});
+  useEffect(() => {
+    let stop = false;
+    const todo = PRESETS;
+    const next = (i: number) => {
+      if (stop || i >= todo.length) return;
+      const p = todo[i];
+      try { const r = resolvePreset(p, ctx, settings); const c = compareToNow(r.spec, ctx, settings); setVsNow(m => ({ ...m, [p.id]: c })); } catch { setVsNow(m => ({ ...m, [p.id]: null })); }
+      setTimeout(() => next(i + 1), 0);
+    };
+    setVsNow({});
+    setTimeout(() => next(0), 50);
+    return () => { stop = true; };
+    // settingsKey stands in for settings, which is rebuilt every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ctx, settingsKey]);
+  const vsLabel = (p: Preset) => {
+    const job = GOALS.find(g => g.value === p.goal)?.label ?? p.goal;
+    if (!(p.id in vsNow)) return <span className="text-xs text-ink-dim">Checking against what you wear...</span>;
+    const c = vsNow[p.id];
+    if (!c) return null;
+    if (c.pct > 0) return <span className="text-xs font-semibold text-good">{c.pct}% better than what you wear for {job}</span>;
+    if (c.pct === 0) return <span className="text-xs text-ink-dim">About the same as what you wear for {job}</span>;
+    return <span className="text-xs font-semibold text-warn">{-c.pct}% worse than what you wear for {job}: keep your build</span>;
+  };
+  return (
+      <Card className="space-y-2 p-3" data-testid="ws-presets">
+      <div className="text-xs font-semibold uppercase tracking-wider text-accent-hi">Claude's builds</div>
+      <p className="text-xs text-ink-dim">Matched to your own gear and scored against what you wear now for the same job, so you can see whether it is actually an upgrade. Load one, send it to the Builder, then Equip.</p>
+      <ul className="space-y-2 text-sm">
+        {PRESETS.map(p => (
+          <li key={p.id} className="flex flex-wrap items-center gap-2">
+            <b>{p.name}</b><span className="text-xs text-ink-dim">{p.subclass} + {p.exotic} · {GOALS.find(g => g.value === p.goal)?.label}</span>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => onLoad(p)}>Load</Button>
+            {vsLabel(p)}
+            <span className="w-full text-xs text-ink-dim">{p.blurb} <span className="opacity-70">Sources: {p.sources}.</span></span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

@@ -4,7 +4,7 @@ import type { Goal } from "./loops";
 import type { StatTargets, Weapon } from "./builds";
 import { bestArtifact, fitArtifact } from "./artifact";
 import { subMarker, weaponParts } from "./builds";
-import { evaluate, fragmentSlots, type BuildSpec, type Ctx, type Settings } from "./evaluate";
+import { currentSpec, evaluate, fragmentSlots, type BuildSpec, type Ctx, type Settings } from "./evaluate";
 import { byName, type Subclass } from "../knowledge/hunter";
 
 // Claude's builds: ready-made loadouts written by name, then matched to each player's own gear. Every slot lists
@@ -32,7 +32,7 @@ export interface Preset {
 export const PRESETS: Preset[] = [
   {
     id: "prism-boss", name: "Prism Boss", goal: "bossDps",
-    blurb: "Golden Gun burst with Celestial Nighthawk and Still Hunt. Swap to it for damage phases.",
+    blurb: "Damage phase only: Golden Gun burst with Celestial Nighthawk and Still Hunt. Swap back to your main build after the boss.",
     subclass: "Prismatic Hunter", super: "Golden Gun: Marksman", grenade: "Grapple", melee: "Combination Blow", classAbility: "Gambler's Dodge",
     aspects: ["Winter's Shroud", "Stylish Executioner"],
     fragments: ["Facet of Protection", "Facet of Courage", "Facet of Dawn", "Facet of Purpose", "Facet of Hope"],
@@ -41,18 +41,6 @@ export const PRESETS: Preset[] = [
     artifact: "Hunter's Journal", artifactLock: ["Sniper's Meditation", "Incendiary Rifle Rounds"],
     targets: { super: 100, weapons: 100 },
     sources: "Aegis Endgame Analysis (Prismatic Hunter S tier; Nighthawk, Hezen, Conspiracy Honed on the Shopping List); Aegis Boss Damage (Still Hunt with Sniper's Meditation and Incendiary Rifle Rounds)",
-  },
-  {
-    id: "prism-clear", name: "Prism Clear", goal: "whole",
-    blurb: "Combination Blow and Gambler's Dodge with a Relativism cloak. Your room-clearing loadout.",
-    subclass: "Prismatic Hunter", super: "Silence and Squall", grenade: "Grapple", melee: "Combination Blow", classAbility: "Gambler's Dodge",
-    aspects: ["Winter's Shroud", "Stylish Executioner"],
-    fragments: ["Facet of Protection", "Facet of Courage", "Facet of Dawn", "Facet of Purpose", "Facet of Hope"],
-    exotic: "Relativism", spirits: [["Spirit of Inmost Light", "Spirit of the Cyrtarachne"], ["Spirit of the Assassin", "Spirit of the Liar"], ["Spirit of Caliban", "Spirit of the Liar"]],
-    prefer: ["melee", "class"],
-    weapons: [{ names: ["Mint Retrograde"] }, { names: ["Choir of One", "Lotus-Eater"] }, { names: ["The Hothead", "Cynosure"] }],
-    targets: { melee: 100, class: 100, health: 70 },
-    sources: "Aegis Endgame Analysis (Prismatic Hunter S tier; Relativism and Choir of One on the Shopping List); LFCarry Prismatic guide (Nov 2026) for the Relativism pairs",
   },
   {
     id: "fealty-master", name: "Fealty Master Class", goal: "whole",
@@ -64,7 +52,7 @@ export const PRESETS: Preset[] = [
     weapons: [{ names: ["Monte Carlo"] }, { names: ["VS Velocity Baton", "Salvager's Salvo"], perks: ["Repulsor Brace", "Chain Reaction"] }, { names: ["The Hothead", "Cynosure"] }],
     artifact: "Slayer Baron Apothecary Satchel", artifactLock: ["Weakened Clear"],
     targets: { melee: 100, grenade: 100, super: 100, weapons: 100 },
-    sources: "Steeped (best on all three goals of the builds tested on Tyler's gear, Dec 5 2026); games.gg Monument of Triumph Stasis Hunter guide (Satchel with grenade launchers)",
+    sources: "Steeped (tested on Tyler's gear, Dec 5 2026); games.gg Monument of Triumph Stasis Hunter guide (Satchel with grenade launchers)",
   },
 ];
 
@@ -135,4 +123,13 @@ export function resolvePreset(p: Preset, ctx: Ctx, settings: Settings): Resolved
   const v = evaluate(spec, ctx, settings);
   for (const sl of ARMOR_SLOTS) { const it = v.armor?.pieces[sl]?.item; if (it) locks[sl] = it.id; }
   return { spec: { ...spec, armorLocks: locks }, using, missing };
+}
+
+// The honesty check: a preset only counts as an upgrade if it beats what you're wearing for the same job.
+export interface VsNow { score: number; now: number; pct: number } // pct: +10 = 10% better than what you wear
+export function compareToNow(spec: BuildSpec, ctx: Ctx, settings: Settings): VsNow | null {
+  const cur = currentSpec(ctx, spec.goal);
+  if (!cur) return null;
+  const score = evaluate(spec, ctx, settings).score, now = evaluate({ ...cur, goal: spec.goal }, ctx, settings).score;
+  return { score, now, pct: now > 0 ? Math.round((100 * (score - now)) / now) : 0 };
 }
